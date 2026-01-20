@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>암기 산수 포커 - 데이터 동기화 버전</title>
+    <style>
+        :root {
+            --bg: #121212; --card-front: #ffffff; --card-back: #2c3e50;
+            --accent: #e74c3c; --win: #27ae60; --used: #000000;
+        }
+        body { font-family: 'Pretendard', sans-serif; background: var(--bg); color: #fff; display: flex; flex-direction: column; align-items: center; padding: 20px; margin: 0; }
+        #game-container { max-width: 1200px; width: 100%; background: #1e1e1e; padding: 25px; border-radius: 20px; box-shadow: 0 0 50px rgba(0,0,0,0.8); }
+
+        /* 보드 레이아웃 */
+        .boards-container { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-bottom: 20px; }
+        .board-wrapper { text-align: center; }
+        .board-title { margin-bottom: 10px; font-weight: bold; color: #aaa; font-size: 1.1em; }
+
+        .info-panel { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; background: #222; padding: 15px; border-radius: 12px; border-bottom: 4px solid var(--accent); }
+        .stat-val { font-size: 1.5em; font-weight: bold; color: #f1c40f; }
+        #timer { font-size: 2em; color: var(--accent); font-weight: 800; }
+
+        .board { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+        .cell {
+            height: 60px; background: var(--card-front); border: 2px solid #444; border-radius: 8px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 1.4em; font-weight: bold; color: #333; cursor: pointer; position: relative;
+        }
+        .cell.hidden { background: var(--card-back) !important; border-color: #34495e; }
+        .cell.hidden .num-val { display: none; }
+        .cell.hidden .back-label { display: block; color: #bdc3c7; font-size: 1em; }
+        .cell.used { background: var(--used) !important; border: 2px dashed #333; cursor: default; }
+        .cell.used * { display: none !important; }
+        .back-label { display: none; }
+
+        /* 대결 영역 */
+        .battle-zone { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; opacity: 0.2; pointer-events: none; }
+        .player-box { background: #252525; padding: 20px; border-radius: 15px; border: 1px solid #444; }
+        .formula-display { min-height: 50px; background: #000; padding: 10px; margin: 10px 0; border-radius: 8px; font-size: 1.3em; color: #00ff00; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+        .token { padding: 4px 8px; border-radius: 4px; background: #333; }
+        .token.card { background: #2980b9; color: white; }
+
+        .btn { padding: 12px 15px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; color: white; transition: 0.2s; }
+        .btn-op { background: #4a69bd; font-size: 1.1em; }
+        .btn-del { background: #d63031; }
+        .btn-reset { background: #636e72; }
+        .btn-submit { background: var(--win); width: 100%; font-size: 1.2em; margin-top: 10px; }
+        
+        #game-log { height: 120px; overflow-y: auto; background: #000; color: #0f0; padding: 10px; margin-top: 20px; border-radius: 8px; border: 1px solid #333; font-family: monospace; font-size: 0.9em; line-height: 1.5; }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="menu-screen" style="text-align: center; padding: 40px 0;">
+        <h1>🧠 AMGI MATH POKER</h1>
+        <p>나와 상대방은 <b>동일한 숫자 구성</b>의 판을 가집니다. (배치만 다름)</p>
+        <button class="btn" style="background: var(--win); padding: 20px 40px; font-size: 1.5em;" onclick="startGame()">게임 시작</button>
+    </div>
+
+    <div id="play-screen" style="display:none;">
+        <div class="info-panel">
+            <div class="stat">ROUND <span id="round-txt" class="stat-val">1</span></div>
+            <div class="stat">GAME <span id="game-txt" class="stat-val">1/3</span></div>
+            <div id="timer">05:00</div>
+            <div class="stat">COIN <span id="coin-txt" class="stat-val">10</span></div>
+            <button class="btn" style="background:var(--accent)" id="skip-btn" onclick="finishMemorizing()">암기 완료</button>
+        </div>
+
+        <div class="boards-container">
+            <div class="board-wrapper">
+                <div class="board-title">내 암기판 (My Board)</div>
+                <div id="my-board" class="board"></div>
+            </div>
+            <div class="board-wrapper">
+                <div class="board-title">상대 암기판 (Opponent Board)</div>
+                <div id="opp-board" class="board"></div>
+            </div>
+        </div>
+
+        <div id="battle-area" class="battle-zone">
+            <div class="player-box">
+                <h3 style="margin:0">👤 내 수식 구성</h3>
+                <div id="player-formula" class="formula-display"></div>
+                <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap: 5px;">
+                    <button class="btn btn-op" onclick="addOp('+')">+</button>
+                    <button class="btn btn-op" onclick="addOp('-')">-</button>
+                    <button class="btn btn-op" onclick="addOp('*')">×</button>
+                    <button class="btn btn-op" onclick="addOp('/')">÷</button>
+                    <button class="btn btn-op" onclick="addOp('(')">(</button>
+                    <button class="btn btn-op" onclick="addOp(')')">)</button>
+                    <button class="btn btn-del" onclick="deleteLast()">지우기(←)</button>
+                    <button class="btn btn-reset" onclick="clearFormula()">전체 삭제</button>
+                </div>
+                <div style="margin-top:10px; display:flex; justify-content:space-between; align-items:center;">
+                    <span>배팅 코인:</span>
+                    <input type="number" id="bet-input" value="1" min="1" style="width:60px; background:#333; color:#fff; border:1px solid #555; padding:8px; border-radius:5px;">
+                </div>
+                <button class="btn btn-submit" onclick="submitMove()">수식 제출 및 배팅</button>
+            </div>
+
+            <div class="player-box" style="border-color: var(--accent);">
+                <h3 id="opponent-title">🤖 상대방(AI) 수식 결과</h3>
+                <div id="opp-formula-view" class="formula-display" style="color: #aaa;">상대 계산 중...</div>
+                <div id="opp-hand-view" style="font-weight:bold; color:var(--accent); font-size: 1.2em;"></div>
+            </div>
+        </div>
+        <div id="game-log"></div>
+    </div>
+</div>
+
+<script>
+    const labels = ["가","나","다","라","마","바","사","아","자","차","카","타","파","하","거","너","더","러","머","버","서","어","저","처","커","터","퍼","허","고","노","도","로","모","보","소","오","조","초","코","토"];
+    
+    let g = {
+        round: 1, game: 1, coins: 10,
+        myNums: [], oppNums: [], myUsed: new Set(), oppUsed: new Set(),
+        currentFormula: [], timer: null, isHidden: false
+    };
+
+    function startGame() {
+        document.getElementById('menu-screen').style.display = 'none';
+        document.getElementById('play-screen').style.display = 'block';
+        initRound();
+    }
+
+    // --- 핵심: 숫자 풀(Pool) 동기화 생성 ---
+    function initRound() {
+        const max = g.round === 1 ? 50 : g.round === 2 ? 60 : 70;
+        let pool = [];
+        for(let i=1; i<=max; i++) { if(i%5 !== 0) pool.push(i); }
+        
+        // 1. 라운드에 사용할 고유한 숫자 40개 선정 (두 판 공통)
+        const roundPool = pool.sort(() => Math.random() - 0.5).slice(0, 40);
+        
+        // 2. 동일한 숫자를 가지되, 배치는 다르게 셔플
+        g.myNums = [...roundPool].sort(() => Math.random() - 0.5);
+        g.oppNums = [...roundPool].sort(() => Math.random() - 0.5);
+        
+        g.myUsed.clear(); g.oppUsed.clear(); g.isHidden = false;
+        renderBoards(); startTimer(300);
+        log(`ROUND ${g.round} 시작! 양쪽 판의 숫자 구성은 완벽히 동일합니다.`);
+    }
+
+    function renderBoards() {
+        const b1 = document.getElementById('my-board');
+        const b2 = document.getElementById('opp-board');
+        b1.innerHTML = ''; b2.innerHTML = '';
+
+        g.myNums.forEach((n, i) => b1.appendChild(createCell(n, i, g.myUsed, 'my')));
+        g.oppNums.forEach((n, i) => b2.appendChild(createCell(n, i, g.oppUsed, 'opp')));
+    }
+
+    function createCell(n, i, usedSet, type) {
+        const cell = document.createElement('div');
+        cell.className = 'cell' + (usedSet.has(i) ? ' used' : '');
+        if(g.isHidden && !usedSet.has(i)) cell.classList.add('hidden');
+        cell.innerHTML = `<span class="num-val">${n}</span><span class="back-label">${labels[i]}</span>`;
+        if(type === 'my') cell.onclick = () => addCard(i);
+        return cell;
+    }
+
+    function addCard(i) {
+        if(!g.isHidden || g.myUsed.has(i)) return;
+        g.currentFormula.push({ type: 'card', label: labels[i], val: g.myNums[i], idx: i });
+        updateUI();
+    }
+
+    function addOp(op) { if(!g.isHidden) return; g.currentFormula.push({ type: 'op', val: op }); updateUI(); }
+    function deleteLast() { g.currentFormula.pop(); updateUI(); }
+    function clearFormula() { g.currentFormula = []; updateUI(); }
+
+    function updateUI() {
+        const disp = document.getElementById('player-formula');
+        disp.innerHTML = g.currentFormula.map(f => f.type === 'card' ? `<span class="token card">${f.label}</span>` : `<span class="token">${f.val}</span>`).join(' ');
+        document.getElementById('max-bet').innerText = g.currentFormula.filter(f => f.type === 'card').length;
+    }
+
+    function finishMemorizing() {
+        clearInterval(g.timer); g.isHidden = true;
+        document.getElementById('skip-btn').style.display = 'none';
+        document.getElementById('battle-area').style.opacity = '1';
+        document.getElementById('battle-area').style.pointerEvents = 'auto';
+        renderBoards();
+    }
+
+    function getJokbo(n) {
+        if(n >= 1000 || n < 0) return { rank: 0, name: "폭발", val: Math.floor(n) };
+        const s = Math.floor(n).toString();
+        if(s.length===3 && s[0]===s[1] && s[1]===s[2]) return { rank: 4, name: "트리플", val: parseInt(s) };
+        if(s.length===3) {
+            const d = s.split('').map(Number);
+            if(d[1]===d[0]+1 && d[2]===d[1]+1) return { rank: 3, name: "스트레이트", val: parseInt(s) };
+        }
+        if(s.length===2 && s[0]===s[1]) return { rank: 2, name: "더블", val: parseInt(s) };
+        return { rank: 1, name: "노족보", val: Math.floor(n) };
+    }
+
+    // --- 최적화 AI: 남은 카드 내에서 실제 족보 탐색 ---
+    function runAiOptimization() {
+        const unused = [];
+        g.oppNums.forEach((n, i) => { if(!g.oppUsed.has(i)) unused.push({val: n, idx: i}); });
+
+        let best = { rank: 0, val: 0, usedIndices: [] };
+
+        // 1단계: 트리플 탐색 (111 우선)
+        for(let i=0; i<unused.length; i++) {
+            for(let j=i+1; j<unused.length; j++) {
+                const u1 = unused[i], u2 = unused[j];
+                const combos = [u1.val + u2.val, u1.val * u2.val, Math.abs(u1.val - u2.val)];
+                combos.forEach(res => {
+                    let jb = getJokbo(res);
+                    if(jb.val === 111) jb.rank = 4.5; // 111 가중치
+                    if(jb.rank > best.rank || (jb.rank === best.rank && jb.val > best.val)) {
+                        best = { ...jb, usedIndices: [u1.idx, u2.idx] };
+                    }
+                });
+            }
+        }
+        
+        // 2단계: 족보 실패 시 남은 숫자 중 큰 것 하나 소모
+        if(best.usedIndices.length === 0 && unused.length > 0) {
+            best = { rank: 1, val: unused[0].val, usedIndices: [unused[0].idx] };
+        }
+        if(best.rank === 4.5) best.rank = 4; // 랭크 복구
+        
+        return best;
+    }
+
+    function submitMove() {
+        const myCards = g.currentFormula.filter(f => f.type === 'card');
+        if(myCards.length === 0) return alert("카드를 선택하세요!");
+        
+        try {
+            let expr = g.currentFormula.map(f => f.val).join('').replace(/×/g,'*').replace(/÷/g,'/');
+            let myRes = eval(expr);
+            let myJokbo = getJokbo(myRes);
+            const bet = parseInt(document.getElementById('bet-input').value);
+
+            let aiHand = runAiOptimization();
+
+            document.getElementById('opp-formula-view').innerText = `AI 결과: ${aiHand.val}`;
+            document.getElementById('opp-hand-view').innerText = `족보: ${aiHand.name}`;
+            
+            // AI 사용 카드 비우기
+            aiHand.usedIndices.forEach(idx => g.oppUsed.add(idx));
+
+            log(`[나] ${myRes}(${myJokbo.name}) VS [AI] ${aiHand.val}(${aiHand.name})`);
+            determineWinner(myJokbo, aiHand, bet, myCards);
+        } catch(e) { alert("수식이 올바르지 않습니다."); }
+    }
+
+    function determineWinner(p, a, bet, myUsedCards) {
+        let win = false;
+        if(p.rank > a.rank) win = true;
+        else if(p.rank === a.rank) {
+            if(p.rank === 4 && p.val === 111 && a.val === 999) win = true;
+            else if(p.rank === 4 && p.val === 999 && a.val === 111) win = false;
+            else win = p.val > a.val;
+        }
+
+        if(win) { g.coins += bet; log(`🎉 승리! ${bet}코인 획득`); }
+        else { g.coins -= bet; log(`💀 패배... ${bet}코인 소실`); }
+        
+        document.getElementById('coin-txt').innerText = g.coins;
+        myUsedCards.forEach(c => g.myUsed.add(c.idx)); // 플레이어 카드 비우기
+        
+        renderBoards(); // 양쪽 보드 갱신
+        setTimeout(nextStep, 3000);
+    }
+
+    function nextStep() {
+        if(g.game < 3) {
+            g.game++; document.getElementById('game-txt').innerText = `${g.game}/3`;
+            clearFormula(); document.getElementById('opp-formula-view').innerText = "AI 연산 중...";
+            document.getElementById('opp-hand-view').innerText = "";
+            renderBoards();
+        } else if(g.round < 3) {
+            alert("라운드 종료! 카드 범위가 확장됩니다.");
+            g.round++; g.game = 1; initRound();
+        } else { alert("모든 게임이 종료되었습니다!"); location.reload(); }
+    }
+
+    function startTimer(sec) {
+        let t = sec;
+        if(g.timer) clearInterval(g.timer);
+        g.timer = setInterval(() => {
+            t--; let m = Math.floor(t/60), s = t%60;
+            document.getElementById('timer').innerText = `${m.toString().padStart(2,'0')}:${s.toString().padStart(2,'0')}`;
+            if(t <= 0) finishMemorizing();
+        }, 1000);
+    }
+
+    function log(m) {
+        const l = document.getElementById('game-log');
+        l.innerHTML += `> ${m}<br>`; l.scrollTop = l.scrollHeight;
+    }
+</script>
+</body>
+</html>
